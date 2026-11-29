@@ -1,0 +1,54 @@
+[project]
+name = "cfa-kit-analytics"
+version = "0.1.0"
+description = "CFA kit analytics worker and dashboard"
+requires-python = ">=3.12"
+dependencies = [
+    "aio-pika>=9.5",
+    "asyncpg>=0.30",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "psycopg[binary]>=3.2",
+    "pydantic-settings>=2.7",
+    "streamlit>=1.41",
+    "pandas>=2.2",
+    "plotly>=5.24",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+]
+
+# Two roles (worker, dashboard) run from the same dependency set, no wheel needed.
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["app", "dashboard", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "BLE", "C4", "SIM", "RUF", "PT", "S"]
+ignore = ["E501", "RUF002", "RUF003"]  # E501: formatter's job; RUF002/003: Russian comments and docstrings are intentional
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "dashboard", "tests"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+warn_unused_ignores = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+testpaths = ["tests"]

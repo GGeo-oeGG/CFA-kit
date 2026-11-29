@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cfa-kit.local/contracts/events/product.viewed.json",
+  "title": "product.viewed / v1",
+  "description": "A product page was opened. Funnel step 1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "schema_version", "occurred_at", "producer", "payload"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "const": "product.viewed" },
+    "schema_version": { "const": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "producer": { "type": "string", "examples": ["api"] },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["user_id", "product_id", "slug", "category"],
+      "properties": {
+        "user_id": { "type": "string", "format": "uuid" },
+        "product_id": { "type": "string", "format": "uuid" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "session_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Optional. Equals user_id today; reserved for anonymous sessions."
+        }
+      }
+    }
+  }
+}

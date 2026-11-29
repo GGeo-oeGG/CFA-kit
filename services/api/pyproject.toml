@@ -1,0 +1,70 @@
+[project]
+name = "cfa-kit-api"
+version = "0.1.0"
+description = "CFA kit store API: users, catalogue, cart, orders"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "pyjwt>=2.10",
+    "argon2-cffi>=23.1",
+    "aio-pika>=9.5",
+    "httpx>=0.28",
+    "email-validator>=2.2",
+]
+
+[dependency-groups]
+dev = [
+    "asgi-lifespan>=2.1",
+    "jsonschema>=4.23",
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+]
+
+# This is an application, not a library: nothing is built or installed as a wheel.
+# uv sync installs the dependency set into .venv, the code is simply run in place.
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+# E/F: pycodestyle+pyflakes, I: import order, UP: pyupgrade, B: bugbear,
+# ASYNC: async pitfalls, SIM/C4: simplifications, RUF: ruff-specific,
+# PT: pytest style, S: bandit (security)
+select = ["E", "F", "I", "UP", "B", "ASYNC", "BLE", "C4", "SIM", "RUF", "PT", "S"]
+ignore = ["E501", "RUF002", "RUF003"]  # E501: formatter's job; RUF002/003: Russian comments and docstrings are intentional
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # assert is the pytest idiom, not a runtime check
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "tests", "scripts", "migrations"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency-injection idiom: Depends() in a default is how the
+# framework declares parameters, not an accidentally mutable default.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+warn_unused_ignores = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# `uv` does not install the project (package = false), so make the source tree importable
+pythonpath = ["."]
+testpaths = ["tests"]

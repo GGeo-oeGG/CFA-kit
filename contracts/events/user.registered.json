@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cfa-kit.local/contracts/events/user.registered.json",
+  "title": "user.registered / v1",
+  "description": "A customer account was created. Starts the registration cohort.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "schema_version", "occurred_at", "producer", "payload"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "const": "user.registered" },
+    "schema_version": { "const": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "producer": { "type": "string", "examples": ["api"] },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["user_id"],
+      "properties": {
+        "user_id": { "type": "string", "format": "uuid" },
+        "session_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Optional. Equals user_id today; reserved for anonymous sessions."
+        }
+      }
+    }
+  }
+}

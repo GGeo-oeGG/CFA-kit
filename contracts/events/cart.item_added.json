@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cfa-kit.local/contracts/events/cart.item_added.json",
+  "title": "cart.item_added / v1",
+  "description": "A product was added to the cart. Funnel step 2.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "schema_version", "occurred_at", "producer", "payload"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "const": "cart.item_added" },
+    "schema_version": { "const": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "producer": { "type": "string", "examples": ["api"] },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["user_id", "product_id", "quantity", "unit_price_minor", "currency"],
+      "properties": {
+        "user_id": { "type": "string", "format": "uuid" },
+        "product_id": { "type": "string", "format": "uuid" },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Units added by this request, not the resulting line quantity."
+        },
+        "unit_price_minor": { "type": "integer", "minimum": 0 },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "session_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Optional. Equals user_id today; reserved for anonymous sessions."
+        }
+      }
+    }
+  }
+}

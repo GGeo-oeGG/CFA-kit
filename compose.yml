@@ -1,0 +1,269 @@
+name: cfa-kit
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-restart: &default-restart
+  restart: unless-stopped
+  logging: *default-logging
+
+services:
+  # ---------------------------------------------------------------- edge
+  edge:
+    image: nginx:1.27-alpine
+    <<: *default-restart
+    ports:
+      - "${EDGE_PORT:-8080}:80"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      frontend:
+        condition: service_started
+      api:
+        condition: service_started
+      analytics-dashboard:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ---------------------------------------------------------------- shops
+  frontend:
+    build:
+      context: ./services/frontend
+    <<: *default-restart
+    environment:
+      API_INTERNAL_URL: http://api:8000
+      NEXT_PUBLIC_API_URL: /api
+      NODE_ENV: production
+    expose:
+      - "3000"
+    depends_on:
+      api:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ------------------------------------------------------------- migrations
+  # Runs once per `compose up` before the API starts: the schema is a deploy
+  # step, not something the web process does at import time.
+  migrate:
+    image: cfa-kit/api:prod
+    build:
+      context: ./services/api
+      target: production
+    command: ["alembic", "upgrade", "head"]
+    logging: *default-logging
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cfa}:${POSTGRES_PASSWORD:-cfa}@postgres:5432/${POSTGRES_DB:-cfa}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    # distinct tags per target: `make prod` must not reuse the dev image
+    image: cfa-kit/api:prod
+    build:
+      context: ./services/api
+      target: production
+    <<: *default-restart
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-local}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cfa}:${POSTGRES_PASSWORD:-cfa}@postgres:5432/${POSTGRES_DB:-cfa}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-cfa}:${RABBITMQ_PASSWORD:-cfa}@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-please-use-32-bytes-min}
+      JWT_ACCESS_TTL_MINUTES: ${JWT_ACCESS_TTL_MINUTES:-30}
+      BASE_CURRENCY: ${BASE_CURRENCY:-EUR}
+      OUTBOX_RELAY_ENABLED: ${OUTBOX_RELAY_ENABLED:-true}
+    expose:
+      - "8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
+  # ----------------------------------------------------------- analytics
+  analytics-worker:
+    image: cfa-kit/analytics:dev
+    build:
+      context: ./services/analytics
+      target: runtime
+    command: ["python", "-m", "app.worker"]
+    <<: *default-restart
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-cfa}:${RABBITMQ_PASSWORD:-cfa}@rabbitmq:5672/
+      ANALYTICS_DATABASE_URL: postgresql+asyncpg://${ANALYTICS_POSTGRES_USER:-analytics}:${ANALYTICS_POSTGRES_PASSWORD:-analytics}@postgres-analytics:5432/${ANALYTICS_POSTGRES_DB:-analytics}
+      BASE_CURRENCY: ${BASE_CURRENCY:-EUR}
+    depends_on:
+      postgres-analytics:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
+  analytics-dashboard:
+    image: cfa-kit/analytics:dev
+    build:
+      context: ./services/analytics
+      target: runtime
+    command:
+      - streamlit
+      - run
+      - dashboard/app.py
+      - --server.port=8501
+      - --server.address=0.0.0.0
+      - --server.baseUrlPath=dash
+      - --server.headless=true
+      - --browser.gatherUsageStats=false
+    <<: *default-restart
+    environment:
+      ANALYTICS_DASHBOARD_URL: postgresql+asyncpg://${ANALYTICS_RO_USER:-analytics_ro}:${ANALYTICS_RO_PASSWORD:-analytics_ro}@postgres-analytics:5432/${ANALYTICS_POSTGRES_DB:-analytics}
+      BASE_CURRENCY: ${BASE_CURRENCY:-EUR}
+    expose:
+      - "8501"
+    depends_on:
+      postgres-analytics:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        # baseUrlPath prefixes every route, including the health endpoint
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/dash/_stcore/health', timeout=2)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # -------------------------------------------------------------- storage
+  postgres:
+    image: postgres:17-alpine
+    <<: *default-restart
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cfa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cfa}
+      POSTGRES_DB: ${POSTGRES_DB:-cfa}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  postgres-analytics:
+    image: postgres:17-alpine
+    <<: *default-restart
+    environment:
+      POSTGRES_USER: ${ANALYTICS_POSTGRES_USER:-analytics}
+      POSTGRES_PASSWORD: ${ANALYTICS_POSTGRES_PASSWORD:-analytics}
+      POSTGRES_DB: ${ANALYTICS_POSTGRES_DB:-analytics}
+      # consumed by the init script that creates the dashboard's read-only role
+      ANALYTICS_RO_USER: ${ANALYTICS_RO_USER:-analytics_ro}
+      ANALYTICS_RO_PASSWORD: ${ANALYTICS_RO_PASSWORD:-analytics_ro}
+    volumes:
+      - analytics_pgdata:/var/lib/postgresql/data
+      - ./infra/postgres-analytics/init:/docker-entrypoint-initdb.d:ro
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    <<: *default-restart
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-cfa}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-cfa}
+    # management UI is bound to loopback only: enough for screenshots, not for exposure
+    ports:
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
+    expose:
+      - "5672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      # `ping` only proves the Erlang node is up; the AMQP listener on 5672 can
+      # still be a second or two away, which made the worker log connection errors
+      # on the first start.
+      test:
+        - CMD-SHELL
+        - rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_port_connectivity
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 15s
+
+  # --------------------------------------------------- optional: profile
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["observability"]
+    <<: *default-restart
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    depends_on:
+      - api
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    profiles: ["observability"]
+    <<: *default-restart
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  pgdata:
+  analytics_pgdata:
+  rabbitmq_data:
