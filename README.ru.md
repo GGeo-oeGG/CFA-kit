@@ -192,8 +192,8 @@ observability демо: глубина очереди и размер DLQ в о�
 поэтому больше ничего не нужно.
 
 ```bash
-git clone <repo-url> CFA_kit
-cd CFA_kit
+git clone https://github.com/GGeo-oeGG/CFA-kit.git CFA-kit
+cd CFA-kit
 cp .env.example .env      # Windows PowerShell: Copy-Item .env.example .env
 docker compose up -d --build
 ```

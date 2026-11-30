@@ -189,8 +189,8 @@ Prerequisites: Docker Desktop with Compose v2 and git. Python and Node run insid
 containers, so nothing else is needed.
 
 ```bash
-git clone <repo-url> CFA_kit
-cd CFA_kit
+git clone https://github.com/GGeo-oeGG/CFA-kit.git CFA-kit
+cd CFA-kit
 cp .env.example .env      # Windows PowerShell: Copy-Item .env.example .env
 docker compose up -d --build
 ```
